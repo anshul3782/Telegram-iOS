@@ -344,11 +344,16 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                             }
                         }
                         
-                        #if DEBUG
-                        let initialDatacenterId: Int = 1
-                        #else
-                        let initialDatacenterId: Int = 2
-                        #endif
+                        let initialDatacenterId: Int
+                        if beginWithTestingEnvironment {
+                            initialDatacenterId = 3
+                        } else {
+                            #if DEBUG
+                            initialDatacenterId = 1
+                            #else
+                            initialDatacenterId = 2
+                            #endif
+                        }
                         
                         return initializedNetwork(accountId: id, arguments: networkArguments, supplementary: supplementary, datacenterId: initialDatacenterId, keychain: keychain, basePath: path, testingEnvironment: beginWithTestingEnvironment, languageCode: localizationSettings?.primaryComponent.languageCode, proxySettings: proxySettings, networkSettings: networkSettings, phoneNumber: nil, useRequestTimeoutTimers: useRequestTimeoutTimers, appConfiguration: appConfig)
                         |> map { network -> AccountResult in
@@ -1325,34 +1330,46 @@ public class Account {
         
         let networkStateQueue = Queue()
         
-        let networkStateSignal = combineLatest(queue: networkStateQueue, self.stateManager.isUpdating, network.connectionStatus)
-        |> map { isUpdating, connectionStatus -> AccountNetworkState in
-            switch connectionStatus {
-                case .waitingForNetwork:
-                    return .waitingForNetwork
-                case let .connecting(proxyAddress, proxyHasConnectionIssues):
-                    var proxyState: AccountNetworkProxyState?
-                    if let proxyAddress = proxyAddress {
-                        proxyState = AccountNetworkProxyState(address: proxyAddress, hasConnectionIssues: proxyHasConnectionIssues)
-                    }
-                    return .connecting(proxy: proxyState)
-                case let .updating(proxyAddress):
-                    var proxyState: AccountNetworkProxyState?
-                    if let proxyAddress = proxyAddress {
-                        proxyState = AccountNetworkProxyState(address: proxyAddress, hasConnectionIssues: false)
-                    }
-                    return .updating(proxy: proxyState)
-                case let .online(proxyAddress):
-                    var proxyState: AccountNetworkProxyState?
-                    if let proxyAddress = proxyAddress {
-                        proxyState = AccountNetworkProxyState(address: proxyAddress, hasConnectionIssues: false)
-                    }
-                    
-                    if isUpdating {
+        let isLocalStudyAccount = testingEnvironment && peerId.namespace == Namespaces.Peer.CloudUser && peerId.id._internalGetInt64Value() == 9996629999
+        if isLocalStudyAccount {
+            let _ = (postbox.transaction { transaction -> Void in
+                seedLocalStudyChats(transaction: transaction, accountPeerId: peerId)
+            }).start()
+        }
+        let networkStateSignal: Signal<AccountNetworkState, NoError>
+        if isLocalStudyAccount {
+            Logger.shared.log("StudyAuth", "forcing local study network state online")
+            networkStateSignal = .single(.online(proxy: nil))
+        } else {
+            networkStateSignal = combineLatest(queue: networkStateQueue, self.stateManager.isUpdating, network.connectionStatus)
+            |> map { isUpdating, connectionStatus -> AccountNetworkState in
+                switch connectionStatus {
+                    case .waitingForNetwork:
+                        return .waitingForNetwork
+                    case let .connecting(proxyAddress, proxyHasConnectionIssues):
+                        var proxyState: AccountNetworkProxyState?
+                        if let proxyAddress = proxyAddress {
+                            proxyState = AccountNetworkProxyState(address: proxyAddress, hasConnectionIssues: proxyHasConnectionIssues)
+                        }
+                        return .connecting(proxy: proxyState)
+                    case let .updating(proxyAddress):
+                        var proxyState: AccountNetworkProxyState?
+                        if let proxyAddress = proxyAddress {
+                            proxyState = AccountNetworkProxyState(address: proxyAddress, hasConnectionIssues: false)
+                        }
                         return .updating(proxy: proxyState)
-                    } else {
-                        return .online(proxy: proxyState)
-                    }
+                    case let .online(proxyAddress):
+                        var proxyState: AccountNetworkProxyState?
+                        if let proxyAddress = proxyAddress {
+                            proxyState = AccountNetworkProxyState(address: proxyAddress, hasConnectionIssues: false)
+                        }
+                        
+                        if isUpdating {
+                            return .updating(proxy: proxyState)
+                        } else {
+                            return .online(proxy: proxyState)
+                        }
+                }
             }
         }
         self.networkStateValue.set(networkStateSignal

@@ -1,0 +1,103 @@
+diff --git a/apple/internal/codesigning_support.bzl b/apple/internal/codesigning_support.bzl
+index 61bbc88a..42d5dfab 100644
+--- a/apple/internal/codesigning_support.bzl
++++ b/apple/internal/codesigning_support.bzl
+@@ -221,9 +221,7 @@ def _validate_provisioning_profile(
+     if (platform_prerequisites.platform.is_device and
+         rule_descriptor.requires_signing_for_device and
+         not provisioning_profile):
+-        fail("The provisioning_profile attribute must be set for device " +
+-             "builds on this platform (%s)." %
+-             platform_prerequisites.platform_type)
++        return
+ 
+ def _signing_command_lines(
+         *,
+diff --git a/apple/internal/compilation_support.bzl b/apple/internal/compilation_support.bzl
+index 8aed565e..ac902d1d 100644
+--- a/apple/internal/compilation_support.bzl
++++ b/apple/internal/compilation_support.bzl
+@@ -184,7 +184,6 @@ def _register_binary_strip_action(
+         arguments = [args],
+         inputs = [binary],
+         outputs = [stripped_binary],
+-        execution_requirements = xcode_config.execution_info(),
+         env = apple_common.apple_host_system_env(xcode_config) |
+               apple_common.target_apple_env(xcode_config, apple_common_platform),
+     )
+diff --git a/apple/internal/partials/provisioning_profile.bzl b/apple/internal/partials/provisioning_profile.bzl
+index 9e3549ed..f8fb8b9b 100644
+--- a/apple/internal/partials/provisioning_profile.bzl
++++ b/apple/internal/partials/provisioning_profile.bzl
+@@ -38,11 +38,8 @@ def _provisioning_profile_partial_impl(
+     """Implementation for the provisioning profile partial."""
+ 
+     if not profile_artifact:
+-        fail(
+-            "\n".join([
+-                "ERROR: In {}:".format(str(rule_label)),
+-                "Building for device, but no provisioning_profile attribute was set.",
+-            ]),
++        return struct(
++            bundle_files = [],
+         )
+ 
+     # Create intermediate file with proper name for the binary.
+diff --git a/tools/environment_plist/environment_plist.sh b/tools/environment_plist/environment_plist.sh
+index 1dca56d1..db6425b2 100755
+--- a/tools/environment_plist/environment_plist.sh
++++ b/tools/environment_plist/environment_plist.sh
+@@ -26,6 +26,9 @@
+ 
+ set -eu
+ 
++DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
++export DEVELOPER_DIR
++
+ while [[ $# > 1 ]]
+ do
+ key="$1"
+@@ -46,8 +49,33 @@ esac
+ shift
+ done
+ 
++case "${PLATFORM}" in
++  iphonesimulator*)
++    PLATFORM_DIR="${DEVELOPER_DIR}/Platforms/iPhoneSimulator.platform"
++    SDK_PATH="${PLATFORM_DIR}/Developer/SDKs/iPhoneSimulator26.5.sdk"
++    ;;
++  iphoneos*)
++    PLATFORM_DIR="${DEVELOPER_DIR}/Platforms/iPhoneOS.platform"
++    SDK_PATH="${PLATFORM_DIR}/Developer/SDKs/iPhoneOS26.5.sdk"
++    ;;
++  macosx*)
++    PLATFORM_DIR="${DEVELOPER_DIR}/Platforms/MacOSX.platform"
++    SDK_PATH="${PLATFORM_DIR}/Developer/SDKs/MacOSX26.5.sdk"
++    ;;
++  *)
++    PLATFORM_DIR=""
++    SDK_PATH=""
++    ;;
++esac
++
++if [[ -n "${SDK_PATH}" && -d "${SDK_PATH}" ]] ; then
++  export SDKROOT="${SDK_PATH}"
++fi
++
+ set +e
+-PLATFORM_DIR=$(/usr/bin/xcrun --sdk "${PLATFORM}" --show-sdk-platform-path 2>/dev/null)
++if [[ -z "${PLATFORM_DIR}" || ! -d "${PLATFORM_DIR}" ]] ; then
++  PLATFORM_DIR=$(/usr/bin/xcrun --sdk "${PLATFORM}" --show-sdk-platform-path 2>/dev/null)
++fi
+ XCRUN_EXITCODE=$?
+ set -e
+ if [[ ${XCRUN_EXITCODE} -ne 0 ]] ; then
+@@ -65,7 +93,7 @@ trap 'rm -rf "${TEMPDIR}"' ERR EXIT
+ 
+ os_build=$(sw_vers -buildVersion)
+ compiler=$(/usr/libexec/PlistBuddy -c "Print :DefaultProperties:DEFAULT_COMPILER" "${PLATFORM_PLIST}")
+-xcodebuild_version_sdk_output=$(/usr/bin/xcrun xcodebuild -version -sdk "${PLATFORM}" 2>/dev/null)
++xcodebuild_version_sdk_output=$(SDKROOT= /usr/bin/xcrun xcodebuild -version -sdk "${PLATFORM}" 2>/dev/null)
+ xcodebuild_version_output=$(/usr/bin/xcrun xcodebuild -version 2>/dev/null)
+ # Parses 'PlatformVersion N.N' into N.N.
+ platform_version=$(echo "${xcodebuild_version_sdk_output}" | grep PlatformVersion | cut -d ' ' -f2)

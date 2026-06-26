@@ -141,7 +141,306 @@ func sendFirebaseAuthorizationCode(network: Network, phoneNumber: String, apiId:
     }
 }
 
+func seedLocalStudyChats(transaction: Transaction, accountPeerId: PeerId) {
+    let users: [(Int64, String, String?, String, String, [String])] = [
+        (9996630001, "Maya", "Patel", "maya_design", "9996630001", [
+            "This build finally feels smooth.",
+            "Try opening my profile and the chat header.",
+            "The transitions are the part worth studying here."
+        ]),
+        (9996630002, "Leo", "Kim", "leo_ios", "9996630002", [
+            "I left a few messages here so the list has shape.",
+            "Swipe actions should be fun to inspect.",
+            "Also check how the input panel behaves."
+        ]),
+        (9996630003, "Nora", "Chen", "nora_product", "9996630003", [
+            "Can you compare this chat layout with the empty state?",
+            "The spacing is doing a lot of quiet work.",
+            "Pinch around and study the little animations."
+        ]),
+        (9996630004, "Sam", "Rivera", "sam_motion", "9996630004", [
+            "Motion pass looks good.",
+            "The chat list cells have a lot going on.",
+            "This local seed should make testing less annoying."
+        ]),
+        (9996630005, "Ari", "Singh", "ari_research", "9996630005", [
+            "Saved you a sandbox conversation.",
+            "No server needed for this one.",
+            "Use it to study navigation, gestures, and typography."
+        ])
+    ]
+    
+    let now = Int32(Date().timeIntervalSince1970)
+    var peers: [Peer] = []
+    var messages: [StoreMessage] = []
+    var readStates: [PeerId: [MessageId.Namespace: PeerReadState]] = [:]
+    var userPeerIds: [PeerId] = []
+    
+    for (index, user) in users.enumerated() {
+        let peerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(user.0))
+        userPeerIds.append(peerId)
+        peers.append(TelegramUser(
+            id: peerId,
+            accessHash: nil,
+            firstName: user.1,
+            lastName: user.2,
+            username: user.3,
+            phone: user.4,
+            photo: [],
+            botInfo: nil,
+            restrictionInfo: nil,
+            flags: [],
+            emojiStatus: nil,
+            usernames: [],
+            storiesHidden: nil,
+            nameColor: nil,
+            backgroundEmojiId: nil,
+            profileColor: nil,
+            profileBackgroundEmojiId: nil,
+            subscriberCount: nil,
+            verificationIconFileId: nil
+        ))
+        
+        var maxIncomingReadId: Int32 = 0
+        var maxOutgoingReadId: Int32 = 0
+        for (messageIndex, text) in user.5.enumerated() {
+            let id = Int32((index + 1) * 1000 + messageIndex + 1)
+            let isIncoming = messageIndex != 1
+            let messageId = MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: id)
+            if transaction.messageExists(id: messageId) {
+                continue
+            }
+            if isIncoming {
+                maxIncomingReadId = id
+            } else {
+                maxOutgoingReadId = id
+            }
+            messages.append(StoreMessage(
+                id: messageId,
+                customStableId: nil,
+                globallyUniqueId: Int64(user.0 * 100 + Int64(messageIndex + 1)),
+                groupingKey: nil,
+                threadId: nil,
+                timestamp: now - Int32((users.count - index) * 360 + (user.5.count - messageIndex) * 45),
+                flags: isIncoming ? [.Incoming, .CountedAsIncoming, .TopIndexable] : [.TopIndexable],
+                tags: [],
+                globalTags: [],
+                localTags: [],
+                forwardInfo: nil,
+                authorId: isIncoming ? peerId : accountPeerId,
+                text: text,
+                attributes: [],
+                media: []
+            ))
+        }
+        readStates[peerId] = [
+            Namespaces.Message.Cloud: .idBased(maxIncomingReadId: maxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: Int32((index + 1) * 1000 + user.5.count), count: 0, markedUnread: false)
+        ]
+        let minTimestamp = now - Int32((users.count - index) * 360 + user.5.count * 45)
+        transaction.updatePeerChatListInclusion(peerId, inclusion: .ifHasMessagesOrOneOf(groupId: .root, pinningIndex: UInt16(index + 1), minTimestamp: minTimestamp))
+    }
+    
+    let groupPeerId = PeerId(namespace: Namespaces.Peer.CloudGroup, id: PeerId.Id._internalFromInt64Value(9996640001))
+    peers.append(TelegramGroup(
+        id: groupPeerId,
+        title: "Study UI Lab",
+        photo: [],
+        participantCount: users.count + 1,
+        role: .creator(rank: nil),
+        membership: .Member,
+        flags: [],
+        defaultBannedRights: nil,
+        migrationReference: nil,
+        creationDate: now - 240,
+        version: 1
+    ))
+    
+    let groupTexts: [(PeerId, String)] = [
+        (userPeerIds[0], "Group seed is live. This should show as a real chat row."),
+        (userPeerIds[1], "Open this and study the header, members, and message bubbles."),
+        (accountPeerId, "Perfect. This is the local UI lab chat."),
+        (userPeerIds[2], "No server needed, just local Postbox data."),
+        (userPeerIds[3], "Try scrolling and tapping avatars here."),
+        (userPeerIds[4], "This gives the chat list something real to breathe with.")
+    ]
+    var groupMaxIncomingReadId: Int32 = 0
+    var groupMaxOutgoingReadId: Int32 = 0
+    for (index, item) in groupTexts.enumerated() {
+        let id = Int32(9000 + index + 1)
+        let isIncoming = item.0 != accountPeerId
+        let messageId = MessageId(peerId: groupPeerId, namespace: Namespaces.Message.Cloud, id: id)
+        if transaction.messageExists(id: messageId) {
+            continue
+        }
+        if isIncoming {
+            groupMaxIncomingReadId = id
+        } else {
+            groupMaxOutgoingReadId = id
+        }
+        messages.append(StoreMessage(
+            id: messageId,
+            customStableId: nil,
+            globallyUniqueId: Int64(999664000100 + Int64(index + 1)),
+            groupingKey: nil,
+            threadId: nil,
+            timestamp: now - Int32((groupTexts.count - index) * 35),
+            flags: isIncoming ? [.Incoming, .CountedAsIncoming, .TopIndexable] : [.TopIndexable],
+            tags: [],
+            globalTags: [],
+            localTags: [],
+            forwardInfo: nil,
+            authorId: item.0,
+            text: item.1,
+            attributes: [],
+            media: []
+        ))
+    }
+    readStates[groupPeerId] = [
+        Namespaces.Message.Cloud: .idBased(maxIncomingReadId: groupMaxIncomingReadId, maxOutgoingReadId: groupMaxOutgoingReadId, maxKnownId: 9000 + Int32(groupTexts.count), count: 0, markedUnread: false)
+    ]
+    let groupMinTimestamp = now - Int32(groupTexts.count * 35)
+    transaction.updatePeerChatListInclusion(groupPeerId, inclusion: .ifHasMessagesOrOneOf(groupId: .root, pinningIndex: 0, minTimestamp: groupMinTimestamp))
+    
+    transaction.updatePeersInternal(peers, update: { _, peer in
+        return peer
+    })
+    var contactPeerIds = transaction.getContactPeerIds()
+    for peerId in userPeerIds {
+        contactPeerIds.insert(peerId)
+    }
+    transaction.replaceContactPeerIds(contactPeerIds)
+    if !messages.isEmpty {
+        let _ = transaction.addMessages(messages, location: .UpperHistoryBlock)
+    }
+    transaction.resetIncomingReadStates(readStates)
+    Logger.shared.log("StudyAuth", "seeded local study chats peers=\(peers.count) contacts=\(userPeerIds.count) messages=\(messages.count)")
+}
+
+public func ensureLocalStudyAccount(rootPath: String, accountManager: AccountManager<TelegramAccountManagerTypes>, networkArguments: NetworkInitializationArguments, encryptionParameters: ValueBoxEncryptionParameters, auxiliaryMethods: AccountAuxiliaryMethods) -> Signal<Void, NoError> {
+    return accountManager.transaction { transaction -> AccountRecordId? in
+        if transaction.getCurrent() != nil {
+            return nil
+        }
+        if let authRecord = transaction.getCurrentAuth() {
+            return authRecord.id
+        }
+        Logger.shared.log("StudyAuth", "creating local study auth record")
+        return transaction.createAuth([.environment(AccountEnvironmentAttribute(environment: .test))])?.id
+    }
+    |> mapToSignal { accountId -> Signal<Void, NoError> in
+        guard let accountId else {
+            return .complete()
+        }
+        return accountWithId(
+            accountManager: accountManager,
+            networkArguments: networkArguments,
+            id: accountId,
+            encryptionParameters: encryptionParameters,
+            supplementary: false,
+            isSupportUser: false,
+            rootPath: rootPath,
+            beginWithTestingEnvironment: true,
+            backupData: nil,
+            auxiliaryMethods: auxiliaryMethods
+        )
+        |> mapToSignal { result -> Signal<Void, NoError> in
+            switch result {
+            case let .authorized(account):
+                if account.peerId.id._internalGetInt64Value() == 9996629999 {
+                    return account.postbox.transaction { transaction -> Void in
+                        seedLocalStudyChats(transaction: transaction, accountPeerId: account.peerId)
+                    }
+                } else {
+                    return .complete()
+                }
+            case let .unauthorized(account):
+                Logger.shared.log("StudyAuth", "creating local study account from startup")
+                let peerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(9996629999))
+                return account.postbox.transaction { transaction -> Signal<Void, NoError> in
+                    let user = TelegramUser(
+                        id: peerId,
+                        accessHash: nil,
+                        firstName: "Study",
+                        lastName: "User",
+                        username: "telegram_study",
+                        phone: "9996629999",
+                        photo: [],
+                        botInfo: nil,
+                        restrictionInfo: nil,
+                        flags: [.isPremium],
+                        emojiStatus: nil,
+                        usernames: [],
+                        storiesHidden: nil,
+                        nameColor: nil,
+                        backgroundEmojiId: nil,
+                        profileColor: nil,
+                        profileBackgroundEmojiId: nil,
+                        subscriberCount: nil,
+                        verificationIconFileId: nil
+                    )
+                    transaction.updatePeersInternal([user], update: { _, peer in
+                        return peer
+                    })
+                    seedLocalStudyChats(transaction: transaction, accountPeerId: peerId)
+                    initializedAppSettingsAfterLogin(transaction: transaction, appVersion: account.networkArguments.appVersion, syncContacts: false)
+                    transaction.setState(AuthorizedAccountState(isTestingEnvironment: true, masterDatacenterId: account.masterDatacenterId, peerId: peerId, state: AuthorizedAccountState.State(pts: 0, qts: 0, date: Int32(Date().timeIntervalSince1970), seq: 0), invalidatedChannels: []))
+                    
+                    return accountManager.transaction { transaction -> Void in
+                        switchToAuthorizedAccount(transaction: transaction, account: account, isSupportUser: false)
+                    }
+                }
+                |> switchToLatest
+            case .upgrading:
+                return .complete()
+            }
+        }
+    }
+}
+
 public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, phoneNumber: String, apiId: Int32, apiHash: String, pushNotificationConfiguration: AuthorizationCodePushNotificationConfiguration?, firebaseSecretStream: Signal<[String: String], NoError>, syncContacts: Bool, disableAuthTokens: Bool = false, forcedPasswordSetupNotice: @escaping (Int32) -> (NoticeEntryKey, CodableEntry)?) -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> {
+    if account.testingEnvironment && (phoneNumber == "+9996629999" || phoneNumber == "9996629999") {
+        Logger.shared.log("StudyAuth", "creating local study account")
+        return account.postbox.transaction { transaction -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> in
+            let peerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(9996629999))
+            let user = TelegramUser(
+                id: peerId,
+                accessHash: nil,
+                firstName: "Study",
+                lastName: "User",
+                username: "telegram_study",
+                phone: "9996629999",
+                photo: [],
+                botInfo: nil,
+                restrictionInfo: nil,
+                flags: [.isPremium],
+                emojiStatus: nil,
+                usernames: [],
+                storiesHidden: nil,
+                nameColor: nil,
+                backgroundEmojiId: nil,
+                profileColor: nil,
+                profileBackgroundEmojiId: nil,
+                subscriberCount: nil,
+                verificationIconFileId: nil
+            )
+            transaction.updatePeersInternal([user], update: { _, peer in
+                return peer
+            })
+            seedLocalStudyChats(transaction: transaction, accountPeerId: peerId)
+            initializedAppSettingsAfterLogin(transaction: transaction, appVersion: account.networkArguments.appVersion, syncContacts: syncContacts)
+            transaction.setState(AuthorizedAccountState(isTestingEnvironment: account.testingEnvironment, masterDatacenterId: account.masterDatacenterId, peerId: peerId, state: AuthorizedAccountState.State(pts: 0, qts: 0, date: Int32(Date().timeIntervalSince1970), seq: 0), invalidatedChannels: []))
+            
+            return accountManager.transaction { transaction -> SendAuthorizationCodeResult in
+                switchToAuthorizedAccount(transaction: transaction, account: account, isSupportUser: false)
+                return .loggedIn
+            }
+            |> castError(AuthorizationCodeRequestError.self)
+        }
+        |> mapError { _ -> AuthorizationCodeRequestError in
+        }
+        |> switchToLatest
+    }
+    
     var cloudValue: [Data] = []
     if let list = NSUbiquitousKeyValueStore.default.object(forKey: "T_SLTokens") as? [String] {
         cloudValue = list.compactMap { string -> Data? in

@@ -322,6 +322,18 @@ class DirectoryCodesigningSource(CodesigningSource):
 
 
 class XcodeManagedCodesigningSource(CodesigningSource):
+    profile_file_names = [
+        'BroadcastUpload.mobileprovision',
+        'Intents.mobileprovision',
+        'NotificationContent.mobileprovision',
+        'NotificationService.mobileprovision',
+        'Share.mobileprovision',
+        'Telegram.mobileprovision',
+        'WatchApp.mobileprovision',
+        'WatchExtension.mobileprovision',
+        'Widget.mobileprovision',
+    ]
+
     def __init__(self):
         pass
 
@@ -329,7 +341,9 @@ class XcodeManagedCodesigningSource(CodesigningSource):
         pass
 
     def copy_profiles_to_destination(self, destination_path):
-        pass
+        for file_name in self.profile_file_names:
+            with open(os.path.join(destination_path, file_name), 'wb') as file:
+                file.write(b'')
 
     def resolve_aps_environment(self):
         return ""

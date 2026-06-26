@@ -50,6 +50,10 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
     private var applicationStateDisposable: Disposable?
     
     private var didPlayPresentationAnimation = false
+    private var didRequestStudyPhoneEntry = false
+    private var didAutoSubmittedStudyPhone = false
+    private var didAutoSubmittedStudyCode = false
+    private var didAutoSubmittedStudySignUp = false
     
     private let _ready = Promise<Bool>()
     override public var ready: Promise<Bool> {
@@ -149,7 +153,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                     let masterDatacenterId = strongSelf.account.masterDatacenterId
                     let isTestingEnvironment = strongSelf.account.testingEnvironment
                     
-                    let countryCode = AuthorizationSequenceCountrySelectionController.defaultCountryCode()
+                    let countryCode: Int32 = isTestingEnvironment ? 999 : AuthorizationSequenceCountrySelectionController.defaultCountryCode()
                     
                     let _ = strongSelf.engine.auth.setState(state: UnauthorizedAccountState(isTestingEnvironment: isTestingEnvironment, masterDatacenterId: masterDatacenterId, contents: .phoneEntry(countryCode: countryCode, number: ""))).startStandalone()
                 }
@@ -198,6 +202,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 guard let self else {
                     return
                 }
+                Logger.shared.log("StudyAuth", "loginWithNumber testing=\(self.account.testingEnvironment) number=\(number)")
                 controller?.inProgress = true
                 
                 let disableAuthTokens = self.sharedContext.immediateExperimentalUISettings.disableReloginTokens
@@ -216,15 +221,18 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                             if let strongSelf = self {
                                 switch result {
                                 case let .sentCode(account):
+                                    Logger.shared.log("StudyAuth", "sendAuthorizationCode sentCode testing=\(strongSelf.account.testingEnvironment)")
                                     controller?.inProgress = false
                                     strongSelf.account = account
                                     strongSelf.inAppPurchaseManager = InAppPurchaseManager(engine: .unauthorized(strongSelf.engine))
                                 case .loggedIn:
+                                    Logger.shared.log("StudyAuth", "sendAuthorizationCode loggedIn")
                                     break
                                 }
                             }
                         }, error: { error in
                             if let strongSelf = self, let controller = controller {
+                                Logger.shared.log("StudyAuth", "sendAuthorizationCode error=\(String(describing: error)) testing=\(strongSelf.account.testingEnvironment)")
                                 controller.inProgress = false
                                 
                                 let text: String
@@ -358,7 +366,19 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 }))
             }
         }
-        controller.updateData(countryCode: countryCode, countryName: nil, number: number)
+        if self.account.testingEnvironment {
+            Logger.shared.log("StudyAuth", "phoneEntry countryCode=\(countryCode) number=\(number)")
+            controller.updateData(countryCode: 999, countryName: nil, number: "6629999")
+            if !self.didAutoSubmittedStudyPhone {
+                self.didAutoSubmittedStudyPhone = true
+                Queue.mainQueue().after(1.0) {
+                    Logger.shared.log("StudyAuth", "auto submit phone")
+                    controller.nextPressed()
+                }
+            }
+        } else {
+            controller.updateData(countryCode: countryCode, countryName: nil, number: number)
+        }
         return controller
     }
     
@@ -724,6 +744,16 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
             }
         }
         controller.updateData(number: formatPhoneNumber(number), email: email, codeType: type, nextType: nextType, timeout: timeout, termsOfService: termsOfService, previousCodeType: previousCodeType, isPrevious: isPrevious)
+        if self.account.testingEnvironment {
+            Logger.shared.log("StudyAuth", "codeEntry number=\(number) clean=\(cleanPhoneNumber(number, removePlus: true)) type=\(String(describing: type))")
+        }
+        if self.account.testingEnvironment && cleanPhoneNumber(number, removePlus: true) == "9996629999" && !self.didAutoSubmittedStudyCode {
+            self.didAutoSubmittedStudyCode = true
+            Queue.mainQueue().after(0.8) {
+                Logger.shared.log("StudyAuth", "auto submit code 22222")
+                controller.applyConfirmationCode(22222)
+            }
+        }
         return controller
     }
     
@@ -1238,17 +1268,36 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 }
             }
         }
-        controller.updateData(firstName: firstName, lastName: lastName, termsOfService: termsOfService)
+        if self.account.testingEnvironment && firstName.isEmpty && lastName.isEmpty {
+            Logger.shared.log("StudyAuth", "signUpEntry")
+            controller.updateData(firstName: "Study", lastName: "User", termsOfService: termsOfService)
+            if !self.didAutoSubmittedStudySignUp {
+                self.didAutoSubmittedStudySignUp = true
+                Queue.mainQueue().after(0.8) {
+                    Logger.shared.log("StudyAuth", "auto submit signup")
+                    controller.signUpWithName?("Study", "User", nil, nil, nil, false)
+                }
+            }
+        } else {
+            controller.updateData(firstName: firstName, lastName: lastName, termsOfService: termsOfService)
+        }
         return controller
     }
     
     private func updateState(state: InnerState) {
         switch state {
         case .authorized:
+            Logger.shared.log("StudyAuth", "authorized")
             self.authorizationCompleted()
         case let .state(state):
             switch state {
                 case .empty:
+                    if self.account.testingEnvironment && !self.didRequestStudyPhoneEntry {
+                        self.didRequestStudyPhoneEntry = true
+                        Logger.shared.log("StudyAuth", "empty state: forcing study phone entry")
+                        let _ = self.engine.auth.setState(state: UnauthorizedAccountState(isTestingEnvironment: self.account.testingEnvironment, masterDatacenterId: self.account.masterDatacenterId, contents: .phoneEntry(countryCode: 999, number: ""))).startStandalone()
+                        return
+                    }
                     if let _ = self.viewControllers.last as? AuthorizationSequenceSplashController {
                     } else {
                         var controllers: [ViewController] = []

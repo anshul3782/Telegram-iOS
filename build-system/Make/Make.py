@@ -74,6 +74,8 @@ class BazelCommandLine:
 
             # Asynchronously upload cache artifacts
             '--remote_cache_async',
+
+            '--xcode_version={}'.format(self.build_environment.xcode_version),
         ]
 
         self.common_build_args = [
@@ -301,6 +303,8 @@ class BazelCommandLine:
 
         combined_arguments += self.common_args
         combined_arguments += self.common_build_args
+        if self.additional_args is not None:
+            combined_arguments += self.additional_args
         combined_arguments += self.get_define_arguments()
         combined_arguments += self.get_additional_build_arguments()
 
@@ -670,6 +674,9 @@ def build(bazel, arguments):
         bazel_command_line.add_cache_dir(arguments.cacheDir)
     elif arguments.cacheHost is not None:
         bazel_command_line.add_remote_cache(arguments.cacheHost)
+
+    if arguments.bazelArguments is not None:
+        bazel_command_line.add_additional_args(shlex.split(arguments.bazelArguments))
 
     resolve_configuration(
         base_path=os.getcwd(),
