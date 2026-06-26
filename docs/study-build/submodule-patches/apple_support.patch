@@ -1,0 +1,81 @@
+diff --git a/crosstool/cc_toolchain_config.bzl b/crosstool/cc_toolchain_config.bzl
+index a263b5f..a02cc5c 100644
+--- a/crosstool/cc_toolchain_config.bzl
++++ b/crosstool/cc_toolchain_config.bzl
+@@ -811,20 +811,21 @@ please file an issue at https://github.com/bazelbuild/apple_support/issues/new
+         enabled = bazel_features.cc.fixed_dsym_path_quoting,
+     )
+ 
+-    if xcode_config.xcode_version():
+-        apple_env = {
+-            "XCODE_VERSION_OVERRIDE": str(xcode_config.xcode_version()),
+-            # TODO: Remove once we drop bazel 7.x support
+-            "APPLE_SDK_VERSION_OVERRIDE": str(sdk_version),
+-            "APPLE_SDK_PLATFORM": _sdk_name(platform_type, is_simulator),
+-            "ZERO_AR_DATE": "1",
+-        }
++    sdk_name = _sdk_name(platform_type, is_simulator)
++    if sdk_name == "iPhoneSimulator":
++        sdkroot = "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk"
++    elif sdk_name == "iPhoneOS":
++        sdkroot = "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk"
++    elif sdk_name == "MacOSX":
++        sdkroot = "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk"
+     else:
+-        apple_env = {
+-            "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+-            "SDKROOT": "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk",
+-            "ZERO_AR_DATE": "1",
+-        }
++        sdkroot = "/Applications/Xcode.app/Contents/Developer"
++
++    apple_env = {
++        "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer",
++        "SDKROOT": sdkroot,
++        "ZERO_AR_DATE": "1",
++    }
+ 
+     default_required_flags = feature(
+         name = "default_required_flags",
+diff --git a/lib/apple_support.bzl b/lib/apple_support.bzl
+index f1fa0bd..5768425 100644
+--- a/lib/apple_support.bzl
++++ b/lib/apple_support.bzl
+@@ -198,15 +198,22 @@ def _kwargs_for_apple_platform(
+     merged_env.update(
+         apple_common.target_apple_env(xcode_config, apple_fragment.single_arch_platform),
+     )
++    merged_env["DEVELOPER_DIR"] = "/Applications/Xcode.app/Contents/Developer"
++    if merged_env.get("APPLE_SDK_PLATFORM") == "iPhoneSimulator":
++        merged_env["SDKROOT"] = "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk"
++    elif merged_env.get("APPLE_SDK_PLATFORM") == "iPhoneOS":
++        merged_env["SDKROOT"] = "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk"
++    elif merged_env.get("APPLE_SDK_PLATFORM") == "MacOSX":
++        merged_env["SDKROOT"] = "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk"
++    merged_env.pop("APPLE_SDK_PLATFORM", None)
++    merged_env.pop("APPLE_SDK_VERSION_OVERRIDE", None)
++    merged_env.pop("XCODE_VERSION_OVERRIDE", None)
+ 
+     merged_execution_requirements = {}
+     original_execution_requirements = processed_args.get("execution_requirements")
+     if original_execution_requirements:
+         merged_execution_requirements.update(original_execution_requirements)
+ 
+-    # Add the Xcode execution requirements last to avoid clients overriding these values.
+-    merged_execution_requirements.update(xcode_config.execution_info())
+-
+     processed_args["env"] = merged_env
+     processed_args["execution_requirements"] = merged_execution_requirements
+     return processed_args
+diff --git a/rules/private/apple_genrule.bzl b/rules/private/apple_genrule.bzl
+index 96104a4..bc25d4b 100644
+--- a/rules/private/apple_genrule.bzl
++++ b/rules/private/apple_genrule.bzl
+@@ -65,7 +65,6 @@ def _apple_genrule_impl(ctx):
+         ),
+         tools = ctx.attr.tools,
+         label_dict = label_dict,
+-        execution_requirements = xcode_config.execution_info(),
+     )
+ 
+     message = ctx.attr.message or "Executing apple_genrule"

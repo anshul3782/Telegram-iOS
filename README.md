@@ -13,6 +13,100 @@ There are several things we require from **all developers** for the moment.
 
 # Quick Compilation Guide
 
+## Local Study Build
+
+This checkout contains a local `TelegramStudy` mode for UI/code study on a real iPhone without a real Telegram login. It keeps Telegram's normal UI/animations, but bootstraps a local account and seeded chats.
+
+What this mode does:
+
+- Uses bundle id `com.arnavgupta.TelegramStudy`.
+- Stores data in `Documents/telegram-local-container/telegram-study-test-data-v3/telegram-data` when app groups are unavailable.
+- Auto-creates local account `Study User` with phone `+9996629999`.
+- Seeds five contacts/chats: Maya Patel, Leo Kim, Nora Chen, Sam Rivera, Ari Singh.
+- Seeds and pins group chat `Study UI Lab`.
+- Forces the local study account network state online so the app does not sit on login/proxy screens.
+
+After a fresh clone, initialize submodules and apply the local Bazel/Xcode compatibility patches:
+
+```
+git submodule update --init --recursive
+git -C build-system/bazel-rules/apple_support apply ../../../docs/study-build/submodule-patches/apple_support.patch
+git -C build-system/bazel-rules/rules_apple apply ../../../docs/study-build/submodule-patches/rules_apple.patch
+git -C build-system/bazel-rules/rules_swift apply ../../../docs/study-build/submodule-patches/rules_swift.patch
+```
+
+Generate the Xcode project with the local configuration:
+
+```
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+python3 build-system/Make/Make.py \
+    --cacheDir="$HOME/telegram-bazel-cache" \
+    generateProject \
+    --configurationPath=build-system/local-simulator-configuration.json \
+    --xcodeManagedCodesigning \
+    --disableExtensions \
+    --disableProvisioningProfiles \
+    --overrideXcodeVersion
+```
+
+Build for a connected iPhone:
+
+```
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild \
+    -project Telegram/Telegram.xcodeproj \
+    -scheme Telegram \
+    -configuration Debug \
+    -destination 'id=YOUR_DEVICE_UDID' \
+    -allowProvisioningUpdates \
+    build
+```
+
+Install and launch the built app:
+
+```
+APP="$HOME/Library/Developer/Xcode/DerivedData/Telegram-hirbhkxutgzcrldrfdmwetpharif/Build/Products/Debug-iphoneos/bazel-out/ios_arm64-dbg-ios-arm64-min13.0-ST-faee4d1e8780/bin/Telegram/Telegram.app"
+
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcrun devicectl device install app --device YOUR_DEVICE_UDID "$APP"
+
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcrun devicectl device process launch --device YOUR_DEVICE_UDID --terminate-existing com.arnavgupta.TelegramStudy
+```
+
+If iOS says the developer profile is not trusted after uninstalling/reinstalling, trust it on the phone:
+
+`Settings` -> `General` -> `VPN & Device Management` -> Developer App -> Trust.
+
+Useful verification logs:
+
+```
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcrun devicectl device copy from \
+    --device YOUR_DEVICE_UDID \
+    --domain-type appDataContainer \
+    --domain-identifier com.arnavgupta.TelegramStudy \
+    --source 'Documents/telegram-local-container/telegram-study-test-data-v3/telegram-data/logs/app-logs' \
+    --destination /tmp/telegram-study-logs
+
+find /tmp/telegram-study-logs -type f -exec sh -c \
+    'strings "$1" | rg "StudyAuth|seeded local study chats|AuthorizedApplicationContext|forcing local study network state online" || true' sh {} \;
+```
+
+Expected log lines include:
+
+- `creating local study auth record`
+- `creating local study account from startup`
+- `seeded local study chats peers=6 contacts=5 messages=21`
+- `forcing local study network state online`
+- `received context Optional(TelegramUI.AuthorizedApplicationContext)`
+
+Important implementation notes for future agents:
+
+- Do not block app startup while creating the local account. `AppDelegate` keeps a retained `studyBootstrapDisposable` and starts `ensureLocalStudyAccount(...)` asynchronously.
+- If chats exist in Postbox but do not show in the chat list, check `seedLocalStudyChats(...)`: seeded peers must be marked as contacts and inserted into root chat-list inclusion with pinning/min timestamps.
+- The local seed is intentionally scoped to `com.arnavgupta.TelegramStudy` so normal Telegram builds are not affected.
+
 ## Get the Code
 
 ```

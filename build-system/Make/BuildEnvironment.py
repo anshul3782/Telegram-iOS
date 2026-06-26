@@ -121,9 +121,11 @@ def get_bazel_version(bazel_path):
 
 
 def get_xcode_version():
-    xcode_path = run_executable_with_output('xcode-select', ['-p']).strip('\n')
+    xcode_path = os.environ.get('DEVELOPER_DIR')
+    if xcode_path is None or xcode_path == '':
+        xcode_path = run_executable_with_output('xcode-select', ['-p']).strip('\n')
     if not os.path.isdir(xcode_path):
-        print('The path reported by \'xcode-select -p\' does not exist')
+        print('The configured Xcode developer directory does not exist')
         exit(1)
 
     plist_path = '{}/../Info.plist'.format(xcode_path)

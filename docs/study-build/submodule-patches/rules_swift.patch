@@ -1,0 +1,30 @@
+diff --git a/swift/toolchains/xcode_swift_toolchain.bzl b/swift/toolchains/xcode_swift_toolchain.bzl
+index 6e543e70..b4ac4894 100644
+--- a/swift/toolchains/xcode_swift_toolchain.bzl
++++ b/swift/toolchains/xcode_swift_toolchain.bzl
+@@ -702,13 +702,24 @@ def _xcode_env(target_triple, xcode_config):
+         A `dict` containing Xcode-related environment variables that should be
+         passed to Swift compile and link actions.
+     """
+-    return dicts.add(
++    env = dicts.add(
+         apple_common.apple_host_system_env(xcode_config),
+         apple_common.target_apple_env(
+             xcode_config,
+             target_triples.bazel_apple_platform(target_triple),
+         ),
+     )
++    env["DEVELOPER_DIR"] = "/Applications/Xcode.app/Contents/Developer"
++    if env.get("APPLE_SDK_PLATFORM") == "iPhoneSimulator":
++        env["SDKROOT"] = "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk"
++    elif env.get("APPLE_SDK_PLATFORM") == "iPhoneOS":
++        env["SDKROOT"] = "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk"
++    elif env.get("APPLE_SDK_PLATFORM") == "MacOSX":
++        env["SDKROOT"] = "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk"
++    env.pop("APPLE_SDK_PLATFORM", None)
++    env.pop("APPLE_SDK_VERSION_OVERRIDE", None)
++    env.pop("XCODE_VERSION_OVERRIDE", None)
++    return env
+ 
+ def _entry_point_linkopts_provider(*, entry_point_name):
+     """Returns linkopts to customize the entry point of a binary."""

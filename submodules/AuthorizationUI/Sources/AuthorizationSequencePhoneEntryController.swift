@@ -385,9 +385,15 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
         guard self.confirmationController == nil else {
             return
         }
+        let studyLoginNumber = self.isTestingEnvironment ? "+9996629999" : nil
         let (_, _, number) = self.controllerNode.codeAndNumber
-        if !number.isEmpty {
-            let logInNumber = cleanPhoneNumber(self.controllerNode.currentNumber, removePlus: true)
+        if !number.isEmpty || studyLoginNumber != nil {
+            let currentNumber = studyLoginNumber ?? self.controllerNode.currentNumber
+            let logInNumber = cleanPhoneNumber(currentNumber, removePlus: true)
+            if let studyLoginNumber {
+                self.loginWithNumber?(studyLoginNumber, self.controllerNode.syncContacts)
+                return
+            }
             var existing: (String, AccountRecordId)?
             for (number, id, isTestingEnvironment) in self.otherAccountPhoneNumbers.1 {
                 if isTestingEnvironment == self.isTestingEnvironment && cleanPhoneNumber(number, removePlus: true) == logInNumber {
@@ -409,10 +415,10 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
                 if let validLayout = self.validLayout, validLayout.size.width > 320.0 {
                     let (code, formattedNumber) = self.controllerNode.formattedCodeAndNumber
 
-                    let confirmationController = PhoneConfirmationController(theme: self.presentationData.theme, strings: self.presentationData.strings, code: code, number: formattedNumber, sourceController: self)
+                    let confirmationController = PhoneConfirmationController(theme: self.presentationData.theme, strings: self.presentationData.strings, code: studyLoginNumber != nil ? "+999" : code, number: studyLoginNumber != nil ? "6629999" : formattedNumber, sourceController: self)
                     confirmationController.proceed = { [weak self] in
                         if let strongSelf = self {
-                            strongSelf.loginWithNumber?(strongSelf.controllerNode.currentNumber, strongSelf.controllerNode.syncContacts)
+                            strongSelf.loginWithNumber?(studyLoginNumber ?? strongSelf.controllerNode.currentNumber, strongSelf.controllerNode.syncContacts)
                         }
                     }
                     (self.navigationController as? NavigationController)?.presentOverlay(controller: confirmationController, inGlobal: true, blockInteraction: true)
@@ -422,7 +428,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
                     actions.append(TextAlertAction(type: .genericAction, title: self.presentationData.strings.Login_Edit, action: {}))
                     actions.append(TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Login_Yes, action: { [weak self] in
                         if let strongSelf = self {
-                            strongSelf.loginWithNumber?(strongSelf.controllerNode.currentNumber, strongSelf.controllerNode.syncContacts)
+                            strongSelf.loginWithNumber?(studyLoginNumber ?? strongSelf.controllerNode.currentNumber, strongSelf.controllerNode.syncContacts)
                         }
                     }))
                     self.present(textAlertController(sharedContext: self.sharedContext, title: logInNumber, text: self.presentationData.strings.Login_PhoneNumberConfirmation, actions: actions), in: .window(.root))

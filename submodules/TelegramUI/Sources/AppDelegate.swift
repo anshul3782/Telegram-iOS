@@ -31,6 +31,7 @@ import CoreSpotlight
 import TelegramAudio
 import DebugSettingsUI
 import BackgroundTasks
+import TelegramAccountAuxiliaryMethods
 import UIKitRuntimeUtils
 import StoreKit
 import PhoneNumberFormat
@@ -244,6 +245,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private let authContextDisposable = MetaDisposable()
     
     private let logoutDisposable = MetaDisposable()
+    private let studyBootstrapDisposable = MetaDisposable()
     
     private let openNotificationSettingsWhenReadyDisposable = MetaDisposable()
     private let openChatWhenReadyDisposable = MetaDisposable()
@@ -641,9 +643,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             isICloudEnabled: buildConfig.isICloudEnabled
         )
         
-        guard let appGroupUrl = maybeAppGroupUrl else {
-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
-            return true
+        let appGroupUrl: URL
+        if let maybeAppGroupUrl {
+            appGroupUrl = maybeAppGroupUrl
+        } else {
+            // Local personal-team builds do not have the App Groups entitlement.
+            // Keep the main app usable by falling back to a private container.
+            let fallbackUrl = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("telegram-local-container", isDirectory: true)
+            let _ = try? FileManager.default.createDirectory(at: fallbackUrl, withIntermediateDirectories: true, attributes: nil)
+            appGroupUrl = fallbackUrl
         }
         
         var isDebugConfiguration = false
@@ -662,12 +670,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         let isUITest = CommandLine.arguments.contains("--ui-test")
+        let isStudyBuild = Bundle.main.bundleIdentifier == "com.arnavgupta.TelegramStudy"
+        let useTestingEnvironment = isUITest || isStudyBuild || buildConfig.isInternalBuild
 
         let rootPath: String
         if isUITest {
             let testDataPath = appGroupUrl.path + "/telegram-ui-tests-data"
             let _ = try? FileManager.default.removeItem(atPath: testDataPath)
             rootPath = rootPathForBasePath(testDataPath)
+        } else if useTestingEnvironment {
+            rootPath = rootPathForBasePath(appGroupUrl.path + "/telegram-study-test-data-v3")
         } else {
             rootPath = rootPathForBasePath(appGroupUrl.path)
         }
@@ -1014,6 +1026,16 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
         telegramUIDeclareEncodables()
         initializeAccountManagement()
+        
+        if isStudyBuild {
+            self.studyBootstrapDisposable.set(ensureLocalStudyAccount(
+                rootPath: rootPath,
+                accountManager: accountManager,
+                networkArguments: networkArguments,
+                encryptionParameters: encryptionParameters,
+                auxiliaryMethods: makeTelegramAccountAuxiliaryMethods(uploadInBackground: self.uploadInBackround)
+            ).start())
+        }
 
         if isUITest,
            let deleteIdx = CommandLine.arguments.firstIndex(of: "--delete-test-account"),
@@ -1107,7 +1129,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         self.mainWindow.coveringView = nil
                     }
                 }
-            }, appDelegate: self, testingEnvironment: isUITest)
+            }, appDelegate: self, testingEnvironment: useTestingEnvironment)
             
             presentationDataPromise.set(sharedContext.presentationData)
             
